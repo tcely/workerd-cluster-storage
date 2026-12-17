@@ -1,0 +1,7 @@
+{
+  "name": "workerd-cluster-worker-stub",
+  "private": true,
+  "dependencies": {
+    "workerd": "*"
+  }
+}
