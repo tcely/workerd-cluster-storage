@@ -1,0 +1,98 @@
+services:
+  secret-manager:
+    build: ./services/secret-manager
+    command: ["serve"]
+    secrets:
+      - manager_bootstrap
+    volumes:
+      - secret-manager-data:/var/lib/secret-manager
+    expose:
+      - "8080"
+    restart: unless-stopped
+
+  secret-manager-init:
+    build: ./services/secret-manager
+    command: ["initialize"]
+    secrets:
+      - manager_bootstrap
+    depends_on:
+      secret-manager:
+        condition: service_started
+    restart: "no"
+
+  artifact-store:
+    build: ./services/artifact-store
+    command: ["serve"]
+    environment:
+      SECRET_MANAGER_URL: http://secret-manager:8080
+      DATA_DIR: /data
+    depends_on:
+      secret-manager-init:
+        condition: service_completed_successfully
+    volumes:
+      - basis-artifacts:/data
+    expose:
+      - "9000"
+    restart: unless-stopped
+
+  artifact-store-init:
+    build: ./services/artifact-store
+    command: ["initialize"]
+    environment:
+      SECRET_MANAGER_URL: http://secret-manager:8080
+      ARTIFACT_STORE_URL: http://artifact-store:9000
+    depends_on:
+      artifact-store:
+        condition: service_started
+    restart: "no"
+
+  artifact-broker:
+    build: ./services/artifact-broker
+    command: ["serve"]
+    environment:
+      SECRET_MANAGER_URL: http://secret-manager:8080
+      ARTIFACT_STORE_URL: http://artifact-store:9000
+      CLUSTER_LOG_URL: http://worker:8787/internal/cluster-log
+      LISTEN_ADDR: "0.0.0.0:8081"
+    depends_on:
+      artifact-broker-init:
+        condition: service_completed_successfully
+    expose:
+      - "8081"
+    restart: unless-stopped
+
+  artifact-broker-init:
+    build: ./services/artifact-broker
+    command: ["initialize"]
+    environment:
+      SECRET_MANAGER_URL: http://secret-manager:8080
+      ARTIFACT_STORE_URL: http://artifact-store:9000
+    depends_on:
+      secret-manager-init:
+        condition: service_completed_successfully
+      artifact-store-init:
+        condition: service_completed_successfully
+    restart: "no"
+
+  worker:
+    build: ./services/worker
+    command: ["serve"]
+    environment:
+      SECRET_MANAGER_URL: http://secret-manager:8080
+      ARTIFACT_BROKER_URL: http://artifact-broker:8081
+      LISTEN_ADDR: "0.0.0.0:8787"
+    depends_on:
+      artifact-broker:
+        condition: service_started
+    expose:
+      - "8787"
+    # No worker volumes: worker-local state is ephemeral.
+    restart: unless-stopped
+
+secrets:
+  manager_bootstrap:
+    file: ./secrets/manager-bootstrap
+
+volumes:
+  secret-manager-data:
+  basis-artifacts:
